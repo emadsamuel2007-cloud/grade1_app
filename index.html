@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>نظام مستجدي الصف الأول - عماد صموئيل</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Cairo', sans-serif; background-color: #f0f9ff; }
+        .modal { position: fixed; inset: 0; background: rgba(17,24,39,0.9); display: none; align-items: center; justify-content: center; z-index: 50; }
+        @media print { body * { visibility: hidden; } #printArea, #printArea * { visibility: visible; } #printArea { position: absolute; left: 0; top: 0; width: 100%; padding: 20px; } }
+    </style>
+</head>
+<body class="p-4 md:p-6">
+
+    <!-- شاشة التفعيل -->
+    <div id="licenseScreen" class="modal flex">
+        <div class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md text-center m-4">
+            <h2 class="text-2xl font-bold mb-4">تفعيل النظام</h2>
+            <textarea id="licenseInput" class="w-full p-2 border rounded mb-4 text-center" placeholder="كود التفعيل..."></textarea>
+            <button onclick="activateLicense()" class="w-full bg-yellow-500 text-white p-2 rounded font-bold">تفعيل</button>
+            <p id="licError" class="text-red-500 mt-2 hidden">كود خاطئ!</p>
+            <hr class="my-4">
+            <button onclick="document.getElementById('ownerLoginModal').style.display='flex'" class="w-full bg-green-600 text-white p-2 rounded font-bold">👑 دخول المالك</button>
+        </div>
+    </div>
+
+    <!-- شاشة دخول المالك -->
+    <div id="ownerLoginModal" class="modal">
+        <div class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-sm text-center m-4">
+            <h2 class="text-xl font-bold mb-4">دخول المالك</h2>
+            <input type="password" id="ownerPass" class="w-full p-2 border rounded mb-4 text-center" placeholder="••••••">
+            <button onclick="tryOwnerLogin()" class="w-full bg-green-600 text-white p-2 rounded font-bold">دخول</button>
+            <button onclick="document.getElementById('ownerLoginModal').style.display='none'" class="mt-2 text-gray-500 text-sm">إلغاء</button>
+            <p id="ownerErr" class="text-red-500 mt-2 hidden">كلمة مرور خاطئة!</p>
+        </div>
+    </div>
+
+    <!-- لوحة المالك -->
+    <div id="ownerPage" class="hidden fixed inset-0 bg-gray-100 z-[60] overflow-y-auto p-8">
+        <div class="bg-white p-8 rounded-2xl shadow-xl max-w-lg mx-auto mt-10 text-center">
+            <h2 class="text-2xl font-bold mb-6 text-green-700">👑 لوحة المالك</h2>
+            
+            <!-- 1. تسجيل بيانات المدرسة للجهاز الحالي (لك كمالك) -->
+            <div class="bg-indigo-50 p-4 rounded-xl mb-6 text-right border border-indigo-100">
+                <h3 class="font-bold text-indigo-800 mb-2">تسجيل بيانات مدرستك على هذا الجهاز</h3>
+                <label class="text-sm font-bold">اسم المدرسة</label>
+                <input type="text" id="ownerSchoolName" class="w-full p-2 border rounded-lg mb-3" placeholder="مدرستك الحالية">
+                <label class="text-sm font-bold">اسم الإدارة</label>
+                <input type="text" id="ownerAdminName" class="w-full p-2 border rounded-lg mb-3" placeholder="إدارتك الحالية">
+                <button onclick="saveMySchoolData()" class="w-full bg-indigo-600 text-white p-2 rounded-lg font-bold hover:bg-indigo-700">تسجيل وعرض البيانات</button>
+            </div>
+
+            <hr class="my-6">
+            
+            <!-- 2. توليد كود لعميل جديد -->
+            <div class="bg-gray-50 p-4 rounded-xl mb-6 text-right">
+                <h3 class="font-bold text-gray-700 mb-2">توليد كود تفعيل لعميل جديد</h3>
+                <p class="text-xs text-gray-500 mb-2">(سيتم استخدام بيانات المدرسة المدخلة بالأعلى)</p>
+                <div class="space-y-2">
+                    <button onclick="generateKey(2)" class="w-full bg-blue-600 text-white p-3 rounded-lg font-bold">كود (يومين)</button>
+                    <button onclick="generateKey(90)" class="w-full bg-indigo-600 text-white p-3 rounded-lg font-bold">كود (3 شهور)</button>
+                    <button onclick="generateKey(365)" class="w-full bg-green-600 text-white p-3 rounded-lg font-bold">كود (سنة)</button>
+                </div>
+                <textarea id="genKey" class="w-full p-2 border-2 border-dashed border-green-400 rounded h-24 mt-4" readonly placeholder="الكود هنا"></textarea>
+                <button onclick="document.getElementById('genKey').select(); document.execCommand('copy'); alert('تم النسخ!')" class="w-full bg-gray-200 p-2 rounded font-bold mt-2">نسخ</button>
+            </div>
+
+            <button onclick="document.getElementById('ownerPage').classList.add('hidden')" class="text-gray-500">إغلاق</button>
+        </div>
+    </div>
+
+    <!-- شاشة كلمة مرور المدير (للتعديل والحذف) -->
+    <div id="adminPassModal" class="modal">
+        <div class="bg-white p-8 rounded-2xl shadow-xl w-full max-w-sm text-center m-4">
+            <h2 class="text-xl font-bold mb-4">صلاحية المدير</h2>
+            <input type="password" id="adminPassInput" class="w-full p-2 border rounded mb-4 text-center" placeholder="كلمة المرور">
+            <button onclick="checkAdminPass()" class="w-full bg-blue-600 text-white p-2 rounded font-bold">تأكيد</button>
+            <button onclick="document.getElementById('adminPassModal').style.display='none'" class="mt-2 text-gray-500 text-sm">إلغاء</button>
+            <p id="adminPassErr" class="text-red-500 mt-2 hidden">خاطئة!</p>
+        </div>
+    </div>
+
+    <!-- واجهة ولي الأمر -->
+    <div id="parentPortal" class="hidden max-w-2xl mx-auto bg-white p-8 rounded-2xl shadow-xl mt-10">
+        <div class="text-center mb-6">
+            <h2 id="parentAdminName" class="text-md text-gray-500"></h2>
+            <h1 id="parentSchoolName" class="text-2xl font-extrabold text-indigo-700">استمارة تسجيل مستجدي الصف الأول</h1>
+            <p class="text-gray-500 mt-2">برجاء ملء البيانات بدقة، وفي النهاية اضغط (تحميل الاستمارة) وأرسلها للمدرسة.</p>
+        </div>
+        <div id="parentFormContainer"></div>
+        <div class="mt-6 flex flex-col gap-3">
+            <button onclick="generateParentExcel()" class="w-full bg-green-600 text-white p-3 rounded-lg font-bold hover:bg-green-700">📥 تحميل استمارة التلميذ (Excel)</button>
+            <p id="parentMsg" class="text-green-600 font-bold text-center hidden">تم تجهيز الاستمارة! تفقد ملفات التنزيل وأرسلها للمدرسة.</p>
+        </div>
+    </div>
+
+    <!-- واجهة الإدارة -->
+    <div id="adminPanel" class="max-w-7xl mx-auto hidden">
+        <div class="bg-indigo-700 text-white p-5 rounded-2xl shadow-lg mb-6 flex flex-wrap justify-between items-center gap-4">
+            <div>
+                <h1 class="text-2xl font-extrabold">نظام إدارة مستجدي الصف الأول</h1>
+                <p class="text-sm text-indigo-200"><span id="headerSchoolName">مدرسة...</span> - <span id="headerAdminName">إدارة...</span></p>
+            </div>
+            <div class="flex flex-wrap gap-2 items-center">
+                <div class="bg-white/10 p-2 rounded-lg flex items-center gap-2">
+                    <label class="text-sm">حساب السن:</label>
+                    <input type="date" id="cutoffDate" value="2026-10-01" class="text-black p-1 rounded" onchange="recalculateAges()">
+                </div>
+                <button onclick="switchView('entry', this)" class="nav-btn active px-4 py-2 rounded-lg font-bold text-sm bg-white/10 hover:bg-white/20">📝 إدخال</button>
+                <button onclick="switchView('list', this)" class="nav-btn px-4 py-2 rounded-lg font-bold text-sm bg-white/10 hover:bg-white/20">📋 الكشف</button>
+                <button onclick="switchView('stats', this)" class="nav-btn px-4 py-2 rounded-lg font-bold text-sm bg-white/10 hover:bg-white/20">📊 إحصائي</button>
+                <button onclick="document.getElementById('excelImport').click()" class="bg-purple-600 px-4 py-2 rounded-lg font-bold text-sm hover:bg-purple-700">📥 استيراد</button>
+                <input type="file" id="excelImport" class="hidden" accept=".xlsx" onchange="importAdminExcel(event)">
+                <button onclick="exportToExcel()" class="bg-green-600 px-4 py-2 rounded-lg font-bold text-sm hover:bg-green-700">💾 تصدير</button>
+                <button onclick="copyParentLink()" class="bg-teal-600 px-4 py-2 rounded-lg font-bold text-sm hover:bg-teal-700">🔗 رابط ولي الأمر</button>
+                <!-- زر المالك أصبح ظاهراً دائماً -->
+                <button onclick="document.getElementById('ownerLoginModal').style.display='flex'" class="bg-gray-800 px-4 py-2 rounded-lg font-bold text-sm hover:bg-gray-900">👑 المالك</button>
+            </div>
+        </div>
+
+        <div id="view-entry" class="bg-white p-6 rounded-2xl shadow-md">
+            <h2 id="formTitle" class="text-xl font-bold text-gray-700 mb-4 border-r-4 border-indigo-600 pr-3">إضافة تلميذ جديد</h2>
+            <div id="adminFormContainer"></div>
+            <button id="saveBtn" onclick="saveStudent()" class="mt-4 bg-blue-600 text-white px-6 py-2 rounded-lg font-bold hover:bg-blue-700">حفظ البيانات</button>
+            <button onclick="cancelEdit()" id="cancelBtn" class="mt-4 hidden bg-gray-400 text-white px-6 py-2 rounded-lg font-bold">إلغاء التعديل</button>
+        </div>
+
+        <div id="view-list" class="hidden bg-white p-6 rounded-2xl shadow-md overflow-x-auto">
+            <h2 class="text-xl font-bold text-gray-700 mb-4 border-r-4 border-indigo-600 pr-3">كشف 41 مستجدين</h2>
+            <table class="w-full text-sm text-right border-collapse min-w-[1000px]">
+                <thead class="bg-gray-100">
+                    <tr>
+                        <th class="p-2 border">م</th><th class="p-2 border">الاسم</th><th class="p-2 border">تاريخ الميلاد</th>
+                        <th class="p-2 border">محل الميلاد</th><th class="p-2 border">السن</th><th class="p-2 border">النوع</th>
+                        <th class="p-2 border">الديانة</th><th class="p-2 border">ولي الأمر</th><th class="p-2 border">الهاتف</th>
+                        <th class="p-2 border">الوظيفة</th><th class="p-2 border">العنوان</th><th class="p-2 border">إجراءات</th>
+                    </tr>
+                </thead>
+                <tbody id="studentsTableBody"></tbody>
+            </table>
+        </div>
+
+        <div id="view-stats" class="hidden bg-white p-6 rounded-2xl shadow-md">
+            <h2 class="text-xl font-bold text-gray-700 mb-4 border-r-4 border-indigo-600 pr-3">إحصائيات القبول</h2>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div class="bg-blue-50 p-4 rounded-xl text-center"><p class="text-sm">الإجمالي</p><p class="text-3xl font-black" id="statTotal">0</p></div>
+                <div class="bg-green-50 p-4 rounded-xl text-center"><p class="text-sm">بنين</p><p class="text-3xl font-black text-green-600" id="statMales">0</p></div>
+                <div class="bg-pink-50 p-4 rounded-xl text-center"><p class="text-sm">بنات</p><p class="text-3xl font-black text-pink-600" id="statFemales">0</p></div>
+                <div class="bg-yellow-50 p-4 rounded-xl text-center"><p class="text-sm">مسلم / مسيحي</p><p class="text-xl font-black" id="statReligions">0 / 0</p></div>
+            </div>
+        </div>
+    </div>
+
+    <div id="printArea" class="hidden bg-white p-8"></div>
+
+    <script>
+        let appData = { students: [] };
+        let currentEditId = null;
+        let pendingAction = null;
+        const ADMIN_PASS = "ADMIN";
+        const GOVS = {1:"القاهرة",2:"الإسكندرية",3:"بورسعيد",4:"السويس",11:"دمياط",12:"الدقهلية",13:"الشرقية",14:"القليوبية",15:"كفر الشيخ",16:"الغربية",17:"المنوفية",18:"البحيرة",19:"الإسماعيلية",21:"الجيزة",22:"بني سويف",23:"الفيوم",24:"المنيا",25:"أسيوط",26:"سوهاج",27:"قنا",28:"أسوان",29:"الأقصر",31:"البحر الأحمر",32:"الوادي الجديد",33:"مطروح",34:"شمال سيناء",35:"جنوب سيناء",88:"خارج الجمهورية"};
+
+        function encodeBase64(str) { return btoa(encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, (match, p1) => String.fromCharCode('0x' + p1))); }
+        function decodeBase64(str) { return decodeURIComponent(atob(str).split('').map(c => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2)).join('')); }
+
+        function loadData() { const s = localStorage.getItem('emad_g1_v9'); if(s) appData = JSON.parse(s); }
+        function saveData() { localStorage.setItem('emad_g1_v9', JSON.stringify(appData)); }
+        function getCutoff() { return document.getElementById('cutoffDate')?.value || '2026-10-01'; }
+        function getSchoolInfo() { return { school: localStorage.getItem('emad_g1_school') || 'مدرسة غير محددة', admin: localStorage.getItem('emad_g1_admin') || 'إدارة غير محددة' }; }
+
+        function checkLicense() { const e = localStorage.getItem('emad_g1_lic'); return e ? new Date(e) > new Date() : false; }
+        function activateLicense() {
+            try {
+                const d = decodeBase64(document.getElementById('licenseInput').value.trim()).split('').reverse().join('');
+                const parts = d.split('#');
+                if(parts.length >= 3 && parts[0].startsWith("EMAD-LIC-")) {
+                    const exp = parts[0].replace("EMAD-LIC-","");
+                    const school = parts[1]; const admin = parts[2];
+                    if(new Date(exp) > new Date()) {
+                        localStorage.setItem('emad_g1_lic', exp);
+                        localStorage.setItem('emad_g1_school', school);
+                        localStorage.setItem('emad_g1_admin', admin);
+                        alert("تم التفعيل بنجاح!"); initApp();
+                    } else { document.getElementById('licError').classList.remove('hidden'); }
+                } else { document.getElementById('licError').classList.remove('hidden'); }
+            } catch(e) { document.getElementById('licError').classList.remove('hidden'); }
+        }
+        function tryOwnerLogin() { 
+            if(document.getElementById('ownerPass').value === "EMAD-OWNER") { 
+                document.getElementById('ownerLoginModal').style.display='none'; 
+                loadOwnerPage(); 
+            } else document.getElementById('ownerErr').classList.remove('hidden'); 
+        }
+        
+        function loadOwnerPage() {
+            const info = getSchoolInfo();
+            document.getElementById('ownerSchoolName').value = info.school !== 'مدرسة غير محددة' ? info.school : '';
+            document.getElementById('ownerAdminName').value = info.admin !== 'إدارة غير محددة' ? info.admin : '';
+            document.getElementById('ownerPage').classList.remove('hidden');
+        }
+
+        function saveMySchoolData() {
+            const school = document.getElementById('ownerSchoolName').value.trim();
+            const admin = document.getElementById('ownerAdminName').value.trim();
+            if(!school || !admin) return alert("برجاء إدخال اسم المدرسة والإدارة.");
+            localStorage.setItem('emad_g1_lic', '2999-12-31'); // تفعيل دائم للمالك
+            localStorage.setItem('emad_g1_school', school);
+            localStorage.setItem('emad_g1_admin', admin);
+            alert('تم تسجيل بيانات مدرستك بنجاح!');
+            document.getElementById('ownerPage').classList.add('hidden');
+            initApp();
+        }
+
+        function generateKey(days) {
+            const e = new Date(); e.setDate(e.getDate()+days);
+            const school = document.getElementById('ownerSchoolName').value.trim() || 'مدرسة';
+            const admin = document.getElementById('ownerAdminName').value.trim() || 'إدارة';
+            const rawStr = `EMAD-LIC-${e.toISOString().split('T')[0]}#${school}#${admin}`;
+            document.getElementById('genKey').value = encodeBase64(rawStr.split('').reverse().join(''));
+        }
+
+        function calculateExactAge(natId, cutoffStr) {
+            if (natId.length !== 14) return "غير محدد";
+            const y = (natId[0] === '3' ? '20' : '19') + natId.substring(1, 3);
+            const m = natId.substring(3, 5); const d = natId.substring(5, 7);
+            const b = new Date(`${y}-${m}-${d}`); const c = new Date(cutoffStr);
+            let yrs = c.getFullYear() - b.getFullYear(); let mos = c.getMonth() - b.getMonth(); let dys = c.getDate() - b.getDate();
+            if (dys < 0) { mos--; dys += new Date(c.getFullYear(), c.getMonth(), 0).getDate(); }
+            if (mos < 0) { yrs--; mos += 12; }
+            return `${yrs} سنة و ${mos} شهر و ${dys} يوم`;
+        }
+        function parseNatId(natId) {
+            if (natId.length !== 14) return {};
+            return { birthDate: `${natId.substring(5,7)}/${natId.substring(3,5)}/${(natId[0]==='3'?'20':'19')+natId.substring(1,3)}`, birthPlace: GOVS[parseInt(natId.substring(7,9))]||"غير محدد", gender: parseInt(natId.substring(12,13))%2===0?'أنثى':'ذكر' };
+        }
+
+        function validateInputs(d) {
+            if (!/^3\d{13}$/.test(d.sNatId)) return "رقم التلميذ القومي: 14 رقم ويبدأ بـ 3.";
+            if (!/^0\d{10}$/.test(d.fPhone)) return "هاتف الأب: 11 رقم ويبدأ بـ 0.";
+            if (!/^0\d{10}$/.test(d.mPhone)) return "هاتف الأم: 11 رقم ويبدأ بـ 0.";
+            if (!/^\d{14}$/.test(d.fNatId)) return "رقم ولي الأمر القومي: 14 رقم.";
+            return null;
+        }
+
+        function getFormHTML() {
+            return `
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div><label class="text-sm font-bold">اسم التلميذ*</label><input type="text" id="sName" class="w-full p-2 border rounded-lg" onkeydown="nextField(event,'sNatId')" oninput="autoFillFatherName()"></div>
+                    <div><label class="text-sm font-bold">الرقم القومي للتلميذ*</label><input type="text" id="sNatId" class="w-full p-2 border rounded-lg" maxlength="14" onkeydown="nextField(event,'sReligion')"></div>
+                    <div><label class="text-sm font-bold">الديانة*</label><select id="sReligion" class="w-full p-2 border rounded-lg bg-white" onkeydown="nextField(event,'fRelation')"><option value="مسلم">مسلم</option><option value="مسيحي">مسيحي</option></select></div>
+                    <div class="border-t pt-4 mt-2 col-span-2"><h3 class="font-bold text-gray-600">بيانات ولي الأمر</h3></div>
+                    <div><label class="text-sm font-bold">علاقة ولي الأمر*</label><select id="fRelation" class="w-full p-2 border rounded-lg bg-white" onchange="toggleRelation()" onkeydown="nextField(event,'fOtherRelation')"><option value="الأب">الأب</option><option value="أخرى">أخرى</option></select></div>
+                    <div><label class="text-sm font-bold">العلاقة المفصلة</label><input type="text" id="fOtherRelation" class="w-full p-2 border rounded-lg bg-gray-100" readonly value="الأب" onkeydown="nextField(event,'fName')"></div>
+                    <div><label class="text-sm font-bold">اسم ولي الأمر*</label><input type="text" id="fName" class="w-full p-2 border rounded-lg" onkeydown="nextField(event,'fNatId')"></div>
+                    <div><label class="text-sm font-bold">الرقم القومي لولي الأمر*</label><input type="text" id="fNatId" class="w-full p-2 border rounded-lg" maxlength="14" onkeydown="nextField(event,'fJob')"></div>
+                    <div><label class="text-sm font-bold">وظيفة ولي الأمر</label><input type="text" id="fJob" class="w-full p-2 border rounded-lg" onkeydown="nextField(event,'fPhone')"></div>
+                    <div><label class="text-sm font-bold">هاتف ولي الأمر*</label><input type="text" id="fPhone" class="w-full p-2 border rounded-lg" maxlength="11" onkeydown="nextField(event,'mName')"></div>
+                    <div><label class="text-sm font-bold">اسم الأم*</label><input type="text" id="mName" class="w-full p-2 border rounded-lg" onkeydown="nextField(event,'mPhone')"></div>
+                    <div><label class="text-sm font-bold">هاتف الأم*</label><input type="text" id="mPhone" class="w-full p-2 border rounded-lg" maxlength="11" onkeydown="nextField(event,'address')"></div>
+                    <div class="col-span-2"><label class="text-sm font-bold">العنوان</label><input type="text" id="address" class="w-full p-2 border rounded-lg" onkeydown="nextField(event,'bloodType')"></div>
+                    <div class="border-t pt-4 mt-2 col-span-2"><h3 class="font-bold text-gray-600">الاستمارة الصحية</h3></div>
+                    <div><label class="text-sm font-bold">فصيلة الدم</label><input type="text" id="bloodType" class="w-full p-2 border rounded-lg" onkeydown="nextField(event,'allergies')"></div>
+                    <div><label class="text-sm font-bold">الحساسية</label><input type="text" id="allergies" class="w-full p-2 border rounded-lg" onkeydown="nextField(event,'diseases')"></div>
+                    <div class="col-span-2"><label class="text-sm font-bold">أمراض مزمنة / ملاحظات صحية</label><input type="text" id="diseases" class="w-full p-2 border rounded-lg" onkeydown="nextField(event,'saveBtn')"></div>
+                </div>
+            `;
+        }
+
+        function nextField(e, nextId) { if(e.key === 'Enter') { e.preventDefault(); document.getElementById(nextId).focus(); } }
+        function autoFillFatherName() {
+            if (document.getElementById('fRelation').value === 'الأب') {
+                const studentName = document.getElementById('sName').value.trim();
+                const parts = studentName.split(/\s+/);
+                if (parts.length > 1) { document.getElementById('fName').value = parts.slice(1).join(' '); } 
+                else { document.getElementById('fName').value = ''; }
+            }
+        }
+        function toggleRelation() {
+            const rel = document.getElementById('fRelation').value;
+            const inp = document.getElementById('fOtherRelation');
+            const fNameInp = document.getElementById('fName');
+            if(rel === 'الأب') {
+                inp.value = 'الأب'; inp.setAttribute('readonly', true); inp.classList.add('bg-gray-100');
+                autoFillFatherName();
+            } else {
+                inp.value = ''; inp.removeAttribute('readonly'); inp.classList.remove('bg-gray-100'); inp.focus();
+                fNameInp.value = '';
+            }
+        }
+        function getFormData() {
+            return {
+                sName: document.getElementById('sName').value.trim(), sNatId: document.getElementById('sNatId').value.trim(),
+                sReligion: document.getElementById('sReligion').value, fRelation: document.getElementById('fRelation').value,
+                fOtherRelation: document.getElementById('fOtherRelation').value.trim(), fName: document.getElementById('fName').value.trim(),
+                fNatId: document.getElementById('fNatId').value.trim(), fJob: document.getElementById('fJob').value.trim(),
+                fPhone: document.getElementById('fPhone').value.trim(), mName: document.getElementById('mName').value.trim(),
+                mPhone: document.getElementById('mPhone').value.trim(), address: document.getElementById('address').value.trim(),
+                bloodType: document.getElementById('bloodType').value.trim(), allergies: document.getElementById('allergies').value.trim(),
+                diseases: document.getElementById('diseases').value.trim()
+            };
+        }
+        function saveStudent() {
+            const data = getFormData();
+            const err = validateInputs(data);
+            if (err) return alert(err);
+            const parsed = parseNatId(data.sNatId);
+            const student = { ...data, ...parsed };
+            if (currentEditId) {
+                const idx = appData.students.findIndex(s => s.id === currentEditId);
+                appData.students[idx] = { ...appData.students[idx], ...student };
+                currentEditId = null;
+            } else {
+                student.id = Date.now().toString();
+                appData.students.push(student);
+            }
+            saveData();
+            alert('تم الحفظ بنجاح!');
+            clearForm();
+            switchView('list', document.querySelector('button[onclick*="list"]'));
+        }
+        function clearForm() {
+            ['sName','sNatId','fName','fNatId','fJob','fPhone','mName','mPhone','address','bloodType','allergies','diseases'].forEach(id => { const el = document.getElementById(id); if(el) el.value = ''; });
+            document.getElementById('fRelation').value = 'الأب';
+            toggleRelation();
+        }
+        function editStudent(id) {
+            askAdminPass(() => {
+                const s = appData.students.find(st => st.id === id);
+                if(!s) return;
+                currentEditId = id;
+                switchView('entry', document.querySelector('button[onclick*="entry"]'));
+                document.getElementById('formTitle').innerText = "تعديل بيانات تلميذ";
+                document.getElementById('saveBtn').innerText = "تعديل البيانات";
+                document.getElementById('cancelBtn').classList.remove('hidden');
+                document.getElementById('sName').value = s.sName;
+                document.getElementById('sNatId').value = s.sNatId;
+                document.getElementById('sReligion').value = s.sReligion;
+                document.getElementById('fRelation').value = s.fRelation;
+                toggleRelation();
+                document.getElementById('fOtherRelation').value = s.fOtherRelation;
+                document.getElementById('fName').value = s.fName;
+                document.getElementById('fNatId').value = s.fNatId;
+                document.getElementById('fJob').value = s.fJob || '';
+                document.getElementById('fPhone').value = s.fPhone;
+                document.getElementById('mName').value = s.mName;
+                document.getElementById('mPhone').value = s.mPhone;
+                document.getElementById('address').value = s.address || '';
+                document.getElementById('bloodType').value = s.bloodType || '';
+                document.getElementById('allergies').value = s.allergies || '';
+                document.getElementById('diseases').value = s.diseases || '';
+            });
+        }
+        function cancelEdit() {
+            currentEditId = null;
+            clearForm();
+            document.getElementById('formTitle').innerText = "إضافة تلميذ جديد";
+            document.getElementById('saveBtn').innerText = "حفظ البيانات";
+            document.getElementById('cancelBtn').classList.add('hidden');
+        }
+        function deleteStudent(id) {
+            askAdminPass(() => {
+                if(confirm("حذف التلميذ؟")) { appData.students = appData.students.filter(s => s.id !== id); saveData(); renderTable(); }
+            });
+        }
+        function askAdminPass(callback) {
+            pendingAction = callback;
+            document.getElementById('adminPassInput').value = '';
+            document.getElementById('adminPassErr').classList.add('hidden');
+            document.getElementById('adminPassModal').style.display = 'flex';
+        }
+        function checkAdminPass() {
+            if(document.getElementById('adminPassInput').value === ADMIN_PASS) {
+                document.getElementById('adminPassModal').style.display = 'none';
+                if(pendingAction) pendingAction();
+            } else { document.getElementById('adminPassErr').classList.remove('hidden'); }
+        }
+        function switchView(viewId, btn) {
+            document.querySelectorAll('[id^="view-"]').forEach(v => v.classList.add('hidden'));
+            document.getElementById(`view-${viewId}`).classList.remove('hidden');
+            document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+            if(btn) btn.classList.add('active');
+            if (viewId === 'list') renderTable();
+            if (viewId === 'stats') renderStats();
+            if (viewId === 'entry' && !currentEditId) { clearForm(); document.getElementById('formTitle').innerText="إضافة تلميذ جديد"; document.getElementById('saveBtn').innerText="حفظ البيانات"; document.getElementById('cancelBtn').classList.add('hidden'); }
+        }
+        function recalculateAges() { renderTable(); }
+        function renderTable() {
+            const cutoff = getCutoff();
+            const tb = document.getElementById('studentsTableBody');
+            tb.innerHTML = appData.students.map((s, i) => `
+                <tr class="border-b hover:bg-gray-50 text-center text-xs">
+                    <td class="p-2 border">${i+1}</td><td class="p-2 border font-semibold">${s.sName}</td>
+                    <td class="p-2 border">${s.birthDate}</td><td class="p-2 border">${s.birthPlace}</td>
+                    <td class="p-2 border">${calculateExactAge(s.sNatId, cutoff)}</td><td class="p-2 border">${s.gender}</td>
+                    <td class="p-2 border">${s.sReligion}</td><td class="p-2 border">${s.fName}</td><td class="p-2 border">${s.fPhone}</td>
+                    <td class="p-2 border">${s.fJob || '-'}</td><td class="p-2 border">${s.address || '-'}</td>
+                    <td class="p-2 border whitespace-nowrap">
+                        <button onclick="printForm('${s.id}')" class="bg-yellow-500 text-white px-2 py-1 rounded text-xs mx-1 my-1">استمارة</button>
+                        <button onclick="printHealth('${s.id}')" class="bg-red-500 text-white px-2 py-1 rounded text-xs mx-1 my-1">صحة</button>
+                        <button onclick="editStudent('${s.id}')" class="bg-blue-500 text-white px-2 py-1 rounded text-xs mx-1 my-1">تعديل</button>
+                        <button onclick="deleteStudent('${s.id}')" class="bg-gray-500 text-white px-2 py-1 rounded text-xs mx-1 my-1">حذف</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+        function renderStats() {
+            document.getElementById('statTotal').innerText = appData.students.length;
+            document.getElementById('statMales').innerText = appData.students.filter(s => s.gender === 'ذكر').length;
+            document.getElementById('statFemales').innerText = appData.students.filter(s => s.gender === 'أنثى').length;
+            document.getElementById('statReligions').innerText = `${appData.students.filter(s => s.sReligion === 'مسلم').length} / ${appData.students.filter(s => s.sReligion === 'مسيحي').length}`;
+        }
+        function printForm(id) {
+            const s = appData.students.find(st => st.id === id);
+            const info = getSchoolInfo();
+            document.getElementById('printArea').innerHTML = `
+                <div class="text-center mb-6">
+                    <p>${info.admin}</p>
+                    <h1 class="text-xl font-bold">${info.school}</h1>
+                    <h2 class="text-lg font-semibold mt-2">استمارة قيد تلميذ مستجد</h2>
+                </div>
+                <div class="text-lg leading-relaxed">
+                    <p><b>اسم التلميذ:</b> ${s.sName}</p><p><b>الرقم القومي:</b> ${s.sNatId}</p>
+                    <p><b>تاريخ الميلاد:</b> ${s.birthDate}</p><p><b>محل الميلاد:</b> ${s.birthPlace}</p>
+                    <p><b>السن في ${getCutoff()}:</b> ${calculateExactAge(s.sNatId, getCutoff())}</p>
+                    <p><b>الديانة:</b> ${s.sReligion}</p><hr class="my-4">
+                    <p><b>ولي الأمر:</b> ${s.fName} (${s.fRelation === 'أخرى' ? s.fOtherRelation : s.fRelation})</p>
+                    <p><b>رقم ولي الأمر القومي:</b> ${s.fNatId}</p><p><b>الهاتف:</b> ${s.fPhone}</p>
+                    <p><b>الوظيفة:</b> ${s.fJob || '-'}</p><p><b>العنوان:</b> ${s.address || '-'}</p><hr class="my-4">
+                    <p><b>اسم الأم:</b> ${s.mName}</p><p><b>هاتف الأم:</b> ${s.mPhone}</p>
+                </div>`;
+            document.getElementById('printArea').classList.remove('hidden');
+            window.print();
+            document.getElementById('printArea').classList.add('hidden');
+        }
+        function printHealth(id) {
+            const s = appData.students.find(st => st.id === id);
+            const info = getSchoolInfo();
+            document.getElementById('printArea').innerHTML = `
+                <div class="text-center mb-6">
+                    <p>${info.admin}</p>
+                    <h1 class="text-xl font-bold">${info.school}</h1>
+                    <h2 class="text-lg font-semibold mt-2 text-red-600">استمارة صحية للتلميذ</h2>
+                </div>
+                <div class="text-lg leading-relaxed">
+                    <p><b>اسم التلميذ:</b> ${s.sName}</p><p><b>تاريخ الميلاد:</b> ${s.birthDate}</p>
+                    <p><b>النوع:</b> ${s.gender}</p><hr class="my-4">
+                    <p><b>فصيلة الدم:</b> ${s.bloodType || 'غير محدد'}</p>
+                    <p><b>الحساسية:</b> ${s.allergies || 'لا يوجد'}</p>
+                    <p><b>أمراض مزمنة / ملاحظات:</b> ${s.diseases || 'لا يوجد'}</p>
+                </div>`;
+            document.getElementById('printArea').classList.remove('hidden');
+            window.print();
+            document.getElementById('printArea').classList.add('hidden');
+        }
+        function exportToExcel() {
+            const cutoff = getCutoff();
+            const info = getSchoolInfo();
+            const data = appData.students.map((s, i) => ({
+                "م": i+1, "اسم التلميذ": s.sName, "الرقم القومي": s.sNatId, "تاريخ الميلاد": s.birthDate,
+                "محل الميلاد": s.birthPlace, "السن": calculateExactAge(s.sNatId, cutoff), "النوع": s.gender, "الديانة": s.sReligion,
+                "ولي الأمر": s.fName, "العلاقة": s.fRelation === 'أخرى' ? s.fOtherRelation : s.fRelation,
+                "رقم ولي الأمر": s.fNatId, "هاتف ولي الأمر": s.fPhone, "الوظيفة": s.fJob,
+                "اسم الأم": s.mName, "هاتف الأم": s.mPhone, "العنوان": s.address,
+                "فصيلة الدم": s.bloodType, "الحساسية": s.allergies, "أمراض": s.diseases
+            }));
+            const ws = XLSX.utils.json_to_sheet(data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "مستجدين");
+            XLSX.writeFile(wb, `كشف_41_مستجدين_${info.school}.xlsx`);
+        }
+        function importAdminExcel(e) {
+            const file = e.target.files[0]; if(!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const wb = XLSX.read(new Uint8Array(ev.target.result), {type: 'array'});
+                const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+                let count = 0;
+                json.forEach(row => {
+                    const name = row['اسم التلميذ'] || row['الاسم'] || row['Name'];
+                    if(name) {
+                        const natId = String(row['الرقم القومي'] || row['الرقم القومى'] || row['National ID'] || '');
+                        appData.students.push({ 
+                            id: Date.now()+Math.random(), 
+                            sName: name, sNatId: natId, sReligion: row['الديانة']||'مسلم', 
+                            fRelation: row['العلاقة']||'الأب', fOtherRelation: '', 
+                            fName: row['ولي الأمر']||row['اسم ولي الأمر']||'', 
+                            fNatId: String(row['رقم ولي الأمر']||row['الرقم القومي لولي الأمر']||''), 
+                            fJob: row['الوظيفة']||'', 
+                            fPhone: String(row['هاتف ولي الأمر']||row['هاتف الأب']||''), 
+                            mName: row['اسم الأم']||'', mPhone: String(row['هاتف الأم']||''), 
+                            address: row['العنوان']||'', bloodType: row['فصيلة الدم']||'', 
+                            allergies: row['الحساسية']||'', diseases: row['أمراض']||row['أمراض مزمنة']||'', 
+                            ...parseNatId(natId) 
+                        });
+                        count++;
+                    }
+                });
+                saveData(); 
+                switchView('list', document.querySelector('button[onclick*="list"]'));
+                alert(`تم استيراد ${count} طالب بنجاح!`);
+            };
+            reader.readAsArrayBuffer(file); e.target.value = '';
+        }
+        function copyParentLink() {
+            const url = window.location.href.split('#')[0] + '#parent';
+            navigator.clipboard.writeText(url).then(() => {
+                alert('تم نسخ رابط ولي الأمر بنجاح!\n\nالصقه في رسالة واتساب وأرسله لأولياء الأمور.');
+            }).catch(err => {
+                prompt('انسخ هذا الرابط وأرسله لولي الأمر:', url);
+            });
+        }
+        function generateParentExcel() {
+            const data = getFormData();
+            const err = validateInputs(data);
+            if (err) return alert(err);
+            const info = getSchoolInfo();
+            const ws = XLSX.utils.json_to_sheet([{ "الإدارة": info.admin, "المدرسة": info.school, "اسم التلميذ": data.sName, "الرقم القومي": data.sNatId, "الديانة": data.sReligion, "ولي الأمر": data.fName, "العلاقة": data.fRelation, "رقم ولي الأمر": data.fNatId, "هاتف ولي الأمر": data.fPhone, "الوظيفة": data.fJob, "اسم الأم": data.mName, "هاتف الأم": data.mPhone, "العنوان": data.address }]);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "استمارة");
+            XLSX.writeFile(wb, `استمارة_${data.sName}.xlsx`);
+            document.getElementById('parentMsg').classList.remove('hidden');
+        }
+        function loadDashboard() {
+            document.getElementById('licenseScreen').style.display = 'none';
+            document.getElementById('adminPanel').classList.remove('hidden');
+            document.getElementById('adminFormContainer').innerHTML = getFormHTML();
+            toggleRelation();
+            
+            const info = getSchoolInfo();
+            document.getElementById('headerSchoolName').innerText = info.school;
+            document.getElementById('headerAdminName').innerText = info.admin;
+            
+            switchView('entry', document.querySelector('button[onclick*="entry"]'));
+        }
+        function initApp() {
+            loadData();
+            if (window.location.hash === '#parent') {
+                document.getElementById('adminPanel').classList.add('hidden');
+                document.getElementById('parentPortal').classList.remove('hidden');
+                document.getElementById('parentFormContainer').innerHTML = getFormHTML();
+                toggleRelation();
+                const info = getSchoolInfo();
+                document.getElementById('parentSchoolName').innerText = info.school;
+                document.getElementById('parentAdminName').innerText = info.admin;
+            } else {
+                document.getElementById('parentPortal').classList.add('hidden');
+                if (checkLicense()) loadDashboard();
+                else document.getElementById('licenseScreen').style.display = 'flex';
+            }
+        }
+        initApp();
+    </script>
+</body>
+</html>
